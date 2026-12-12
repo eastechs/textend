@@ -24,9 +24,8 @@ struct SnippetEditorView: View {
         nameFocused = true
       }
       .sheet(isPresented: $showingPlaceholder) {
-        PlaceholderSheet(source: placeholderSource, existingNames: names) { name, source in
-          draft.placeholders.removeAll { $0.name == name }
-          draft.placeholders.append(PlaceholderDefinition(name: name, source: source))
+        PlaceholderSheet(source: placeholderSource) { name, source in
+          draft.setPlaceholderSource(source, for: name)
           insertion = PlaceholderInsertion(text: "{\(name)}")
         }
       }
@@ -199,7 +198,8 @@ private struct PlaceholderRow: View {
             maxWidth: .infinity, alignment: .leading)
         Picker(
           "Source for \(name)",
-          selection: Binding<PlaceholderSource?>(get: { definition?.source }, set: setSource)
+          selection: Binding<PlaceholderSource?>(
+            get: { definition?.source }, set: { draft.setPlaceholderSource($0, for: name) })
         ) {
           Text("Choose source…").tag(PlaceholderSource?.none)
           ForEach(PlaceholderSource.allCases) { Text($0.title).tag(Optional($0)) }
@@ -233,23 +233,10 @@ private struct PlaceholderRow: View {
     formatter.dateFormat = definition?.dateFormat ?? "yyyy-MM-dd"
     return formatter.string(from: Date())
   }
-
-  private func setSource(_ source: PlaceholderSource?) {
-    guard let source else {
-      draft.placeholders.removeAll { $0.name == name }
-      return
-    }
-    if let index = draft.placeholders.firstIndex(where: { $0.name == name }) {
-      draft.placeholders[index].source = source
-    } else {
-      draft.placeholders.append(PlaceholderDefinition(name: name, source: source))
-    }
-  }
 }
 
 private struct PlaceholderSheet: View {
   var source: PlaceholderSource
-  var existingNames: [String]
   var insert: (String, PlaceholderSource) -> Void
   @State private var name = ""
   @Environment(\.dismiss) private var dismiss

@@ -159,9 +159,11 @@ final class InsertionTests: XCTestCase {
     var fieldText: String?
     var moves: [Int] = []
     var acceptsCaretMove = true
+    var onTextRead: (() -> Void)?
     func currentTarget() -> ExpansionTarget? { value }
     func selectionRange() -> CFRange? { range }
     func text(in range: CFRange) -> String? {
+      onTextRead?()
       guard let text = fieldText as NSString?, range.location >= 0,
         range.location + range.length <= text.length
       else { return nil }
@@ -202,7 +204,7 @@ final class InsertionTests: XCTestCase {
   }
 
   @MainActor func testNewUserCopyIsNeverOverwritten() throws {
-    for text in ["First\nSecond", "First  Second"] {
+    for text in ["First\nSecond", "First\r\nSecond", "First  Second"] {
       let pasteboard = NSPasteboard(name: .init(UUID().uuidString))
       defer { pasteboard.releaseGlobally() }
       pasteboard.setString("Original", forType: .string)
@@ -217,6 +219,45 @@ final class InsertionTests: XCTestCase {
       service.finish()
       XCTAssertEqual(pasteboard.string(forType: .string), "New user copy")
     }
+  }
+
+  @MainActor func testCopyDuringFinalValidationCancelsPasteBeforeDeletingKeyword() throws {
+    let h = CursorHarness()
+    defer { h.stop() }
+    XCTAssertThrowsError(
+      try h.service.replace(keyword: "gc", with: "A\nB", target: h.target, cursorUTF16Offset: nil) {
+        if h.pasteboard.string(forType: .string) == "A\nB" {
+          h.pasteboard.clearContents()
+          h.pasteboard.setString("New copy", forType: .string)
+        }
+        return true
+      })
+    XCTAssertTrue(h.keys.isEmpty)
+    XCTAssertEqual(h.pasteboard.string(forType: .string), "New copy")
+  }
+
+  @MainActor func testInterruptDuringManualValidationCancelsInsertion() throws {
+    let h = CursorHarness()
+    defer { h.stop() }
+    let value = ResolvedExpansion(text: "Manual", cursorUTF16Offset: nil)
+    XCTAssertThrowsError(
+      try h.service.insert(value, target: h.target, selection: XCTUnwrap(h.focus.range)) {
+        h.service.cancelCursorPlacement()
+        return true
+      })
+    XCTAssertTrue(h.keys.isEmpty)
+    XCTAssertFalse(h.service.isBusy)
+  }
+
+  @MainActor func testInterruptDuringCursorReadDoesNotMoveCaretOrRetry() throws {
+    let h = CursorHarness()
+    defer { h.stop() }
+    try h.service.replace(keyword: "gc", with: "ab", target: h.target, cursorUTF16Offset: 1)
+    h.focus.fieldText = "ab"
+    h.focus.onTextRead = { [weak h] in h?.service.cancelCursorPlacement() }
+    h.tick()
+    XCTAssertFalse(h.keys.contains(123))
+    XCTAssertFalse(h.jobs.contains { $0.0 == 0.01 })
   }
 
   @MainActor func testChangedFocusAndSecureInputPreventInsertion() throws {

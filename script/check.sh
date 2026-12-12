@@ -2,7 +2,9 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
-bash -n script/build_and_run.sh script/check.sh script/export_icon.sh script/setup_release_tools.sh
+for script in script/*.sh; do
+  bash -n "$script"
+done
 git diff --check
 cmp LICENSE Textend/Resources/Textend-LICENSE.txt
 swift format lint --strict --recursive Textend Tests Package.swift

@@ -10,6 +10,7 @@ import CoreGraphics
   private let schedule: @MainActor (TimeInterval, DispatchWorkItem) -> Void
   private let cursorFailure: @MainActor (String) -> Void
   private(set) var isBusy = false
+  private var isPreparing = false
   private var manualInputMonitors: [Any] = []
   private var manualTargetCheck: (@MainActor () -> Bool)?
   private var restoreWork: DispatchWorkItem?
@@ -66,7 +67,9 @@ import CoreGraphics
     _ expansion: ResolvedExpansion, target: ExpansionTarget, selection: CFRange,
     validate: @escaping @MainActor () -> Bool
   ) throws {
-    guard !isBusy else { throw TemplateError.invalid("Another insertion is finishing. Try again.") }
+    guard !isBusy, !isPreparing else {
+      throw TemplateError.invalid("Another insertion is finishing. Try again.")
+    }
     manualTargetCheck = validate
     do {
       try perform(
@@ -83,8 +86,17 @@ import CoreGraphics
     cursorUTF16Offset: Int?, selectedRange: CFRange? = nil,
     validate: @MainActor () -> Bool = { true }
   ) throws {
-    guard !isBusy, focus.currentTarget() == target, !secureInput(), validManualTarget, validate()
-    else {
+    guard !isBusy, !isPreparing else {
+      throw TemplateError.invalid("Another insertion is finishing. Try again.")
+    }
+    isPreparing = true
+    defer { isPreparing = false }
+    let generation = cursorGeneration
+    func stillValid() -> Bool {
+      focus.currentTarget() == target && !secureInput() && validManualTarget && validate()
+        && cursorGeneration == generation
+    }
+    guard stillValid() else {
       throw TemplateError.invalid(
         "Expansion cancelled because the target changed or another expansion is finishing.")
     }
@@ -92,7 +104,7 @@ import CoreGraphics
     // Consecutive space keystrokes can trigger macOS's double-space period
     // substitution. Paste them literally, preserving template spacing and cursor offsets.
     let usesPasteboard =
-      text.count > 200 || text.contains("\n") || text.contains("\r") || text.contains("\t")
+      text.count > 200 || text.contains(where: \.isNewline) || text.contains("\t")
       || text.contains("  ")
     var placement: (end: Int, destination: Int, arrows: [CGEvent]?)?
     var relativeArrows: [CGEvent]?
@@ -163,11 +175,12 @@ import CoreGraphics
         events += [down, up]
       }
     }
-    guard focus.currentTarget() == target, !secureInput(), validManualTarget, validate() else {
+    guard stillValid() else {
       throw TemplateError.invalid("Expansion cancelled because focus changed.")
     }
     if usesPasteboard {
-      savedClipboard =
+      let changeCount = pasteboard.changeCount
+      let snapshot: [[NSPasteboard.PasteboardType: Data]] =
         try pasteboard.pasteboardItems?.map { item in
           var representations: [NSPasteboard.PasteboardType: Data] = [:]
           for type in item.types {
@@ -179,6 +192,10 @@ import CoreGraphics
           }
           return representations
         } ?? []
+      guard changeCount == pasteboard.changeCount, cursorGeneration == generation else {
+        throw TemplateError.invalid("Expansion cancelled because the clipboard or input changed.")
+      }
+      savedClipboard = snapshot
       pasteboard.clearContents()
       guard pasteboard.setString(text, forType: .string) else {
         ownChangeCount = pasteboard.changeCount
@@ -187,17 +204,22 @@ import CoreGraphics
       }
       ownChangeCount = pasteboard.changeCount
     }
-    guard focus.currentTarget() == target, !secureInput(), validManualTarget, validate() else {
+    guard stillValid() else {
       restoreClipboard()
       throw TemplateError.invalid("Expansion cancelled because focus changed.")
     }
     if let selectedRange {
       guard let current = focus.selectionRange(), current.location == selectedRange.location,
-        current.length == selectedRange.length, validManualTarget
+        current.length == selectedRange.length, validManualTarget, cursorGeneration == generation
       else {
         restoreClipboard()
         throw TemplateError.invalid("Insertion cancelled because the selection changed.")
       }
+    }
+    // Accessibility calls above can run a nested event loop and allow another copy.
+    guard !usesPasteboard || ownChangeCount == pasteboard.changeCount else {
+      restoreClipboard()
+      throw TemplateError.invalid("Expansion cancelled because the clipboard changed.")
     }
     isBusy = true
     if selectedRange != nil { monitorManualInput() }
@@ -234,9 +256,10 @@ import CoreGraphics
   ) {
     let work = DispatchWorkItem { [weak self] in
       guard let self, self.cursorGeneration == generation else { return }
-      defer { self.cancelCursorPlacement() }
+      defer { if self.cursorGeneration == generation { self.cancelCursorPlacement() } }
       guard self.focus.currentTarget() == target, !self.secureInput(), self.validManualTarget,
-        self.focus.selectionRange().map({ $0.length == 0 }) ?? true
+        self.focus.selectionRange().map({ $0.length == 0 }) ?? true,
+        self.cursorGeneration == generation
       else { return }
       for event in arrows {
         event.setIntegerValueField(.eventSourceUserData, value: Self.eventMarker)
@@ -313,7 +336,9 @@ import CoreGraphics
       // inserted span too, rather than mistaking the original keyword for completion.
       let insertedRange = CFRange(location: end - text.utf16.count, length: text.utf16.count)
       let insertedText = self.focus.text(in: insertedRange)
-      if let range = self.focus.selectionRange(), range.length == 0, range.location == end,
+      let selection = self.focus.selectionRange()
+      guard self.cursorGeneration == generation else { return }
+      if let range = selection, range.length == 0, range.location == end,
         insertedText == text
       {
         // Web editors can report a successful AX write without moving the caret.
@@ -325,6 +350,7 @@ import CoreGraphics
             self.cancelCursorPlacement()
             return
           }
+          guard self.cursorGeneration == generation else { return }
           for event in arrows {
             event.setIntegerValueField(.eventSourceUserData, value: Self.eventMarker)
             self.postEvent(event)

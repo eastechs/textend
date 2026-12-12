@@ -102,11 +102,15 @@ import Observation
   }
 
   func checkAccount() async {
-    guard !isStopped else { return }
+    _ = await refreshAccount()
+  }
+
+  private func refreshAccount() async -> Bool {
+    guard !isStopped else { return false }
     accountCheckGeneration &+= 1
     let generation = accountCheckGeneration
     let current = await provider.currentAccount()
-    guard !Task.isCancelled, generation == accountCheckGeneration else { return }
+    guard !Task.isCancelled, generation == accountCheckGeneration else { return false }
     account = current
     if isActive {
       switch current {
@@ -118,6 +122,7 @@ import Observation
     } else {
       updateAvailability()
     }
+    return true
   }
 
   func requestChange(_ enabled: Bool) {
@@ -238,7 +243,7 @@ import Observation
     refreshTask?.cancel()
     refreshTask = Task { [weak self] in
       guard let self else { return }
-      if self.isActive { await self.checkAccount() }
+      if self.isActive, await !self.refreshAccount() { return }
       guard !Task.isCancelled, !self.requiresRestart else { return }
       do { try self.store?.reload() } catch { self.message = error.localizedDescription }
     }

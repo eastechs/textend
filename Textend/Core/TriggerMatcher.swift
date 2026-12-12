@@ -17,6 +17,11 @@ struct TriggerMatcher {
   private var longestKeyword = 0
   var delay: TimeInterval = 0.25
 
+  static func roundedDelayMilliseconds(_ value: Int) -> Int {
+    let bounded = min(1000, max(100, value))
+    return ((bounded + 25) / 50) * 50
+  }
+
   mutating func update(_ snippets: [SnippetRecord]) {
     let groups = Dictionary(grouping: snippets, by: \.keyword)
     self.snippets = snippets.filter {
@@ -63,12 +68,15 @@ struct TriggerMatcher {
       atBoundary = true
       return nil
     }
-    guard atBoundary else { return nil }
+    guard atBoundary else {
+      atBoundary = Self.isBoundary(character)
+      return nil
+    }
     buffer.append(character)
     let candidates = snippets.filter { $0.keyword.hasPrefix(buffer) }
     guard !candidates.isEmpty, buffer.count <= longestKeyword else {
       buffer = ""
-      atBoundary = !character.isLetter && !character.isNumber && character != "_"
+      atBoundary = Self.isBoundary(character)
       return nil
     }
     guard let exact = candidates.first(where: { $0.keyword == buffer }) else { return nil }
@@ -77,6 +85,10 @@ struct TriggerMatcher {
     let match = TriggerMatch(snippet: exact, generation: generation, deadline: deadline)
     pending = match
     return match
+  }
+
+  static func isBoundary(_ character: Character) -> Bool {
+    !character.isLetter && !character.isNumber && character != "_"
   }
 
   mutating func take(_ match: TriggerMatch, now: TimeInterval) -> SnippetRecord? {

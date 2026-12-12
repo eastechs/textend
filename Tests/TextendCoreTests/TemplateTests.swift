@@ -3,6 +3,20 @@ import XCTest
 @testable import TextendCore
 
 final class TemplateTests: XCTestCase {
+  func testReusedPlaceholderKeepsCustomFormatAndIdentity() {
+    var item = SnippetRecord()
+    item.setPlaceholderSource(.dateTime, for: "today")
+    item.placeholders[0].dateFormat = "HH:mm"
+    let original = item.placeholders
+    item.setPlaceholderSource(.dateTime, for: "today")
+    XCTAssertEqual(item.placeholders, original)
+    item.setPlaceholderSource(.clipboard, for: "today")
+    item.setPlaceholderSource(.dateTime, for: "today")
+    XCTAssertEqual(item.placeholders, original)
+    item.setPlaceholderSource(nil, for: "today")
+    XCTAssertTrue(item.placeholders.isEmpty)
+  }
+
   func testCursorAtStartMiddleEndAndTrailingSpace() throws {
     for (template, text, offset) in [
       ("{cursor}hello", "hello", 0),

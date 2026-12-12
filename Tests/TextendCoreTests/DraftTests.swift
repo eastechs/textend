@@ -3,6 +3,52 @@ import XCTest
 @testable import TextendCore
 
 final class DraftTests: XCTestCase {
+  @MainActor func testContextEditRefreshesDraftBaseline() throws {
+    let state = try state()
+    let snippet = try XCTUnwrap(state.draft)
+    state.updateSaved(snippet) { $0.isFavorite.toggle() }
+    XCTAssertEqual(state.draft, state.store.snippets.first)
+    state.draft?.template = "Local edit"
+    XCTAssertFalse(state.remoteDraftChanged)
+  }
+
+  @MainActor func testDuplicateUsesResolvedSourceAfterSaveOrDiscard() throws {
+    for save in [true, false] {
+      let state = try state()
+      let original = try XCTUnwrap(state.draft)
+      state.draft?.template = "Edited"
+      state.duplicate(save ? original : try XCTUnwrap(state.draft))
+      state.resolveUnsaved(save: save)
+      XCTAssertTrue(state.isNewDraft)
+      XCTAssertNotEqual(original.id, state.draft?.id)
+      XCTAssertEqual(state.draft?.template, save ? "Edited" : "Original")
+    }
+    let state = try state()
+    state.newSnippet()
+    state.duplicate(try XCTUnwrap(state.draft))
+    state.resolveUnsaved(save: false)
+    XCTAssertNil(state.draft)
+  }
+
+  @MainActor func testSaveAsNewRespectsKeywordScopes() throws {
+    for otherScope in [nil, ["other.app"], ["same.app"]] as [[String]?] {
+      let store = try LibraryStore(inMemory: true)
+      let group = CollectionRecord(name: "Original", appBundleIDs: ["same.app"])
+      let other = CollectionRecord(name: "Other", appBundleIDs: otherScope)
+      try store.saveCollection(group)
+      try store.saveCollection(other)
+      let item = SnippetRecord(name: "A", keyword: "key", template: "A", collectionID: group.id)
+      try store.save(item)
+      let state = AppState(store: store, startEngine: false)
+      state.draft?.template = "Edited"
+      try store.deleteSnippet(item.id)
+      try store.save(.init(name: "B", keyword: "key", template: "B", collectionID: other.id))
+      state.saveDeletedDraftAsNew()
+      XCTAssertFalse(state.isDirty)
+      XCTAssertEqual(state.draft?.keyword, otherScope == group.appBundleIDs ? "" : "key")
+    }
+  }
+
   @MainActor func testSortingPersistsWithoutChangingDraftOrFilteredMembership() throws {
     let suite = "TextendSortTests.\(UUID().uuidString)"
     let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))

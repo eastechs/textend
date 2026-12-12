@@ -3,6 +3,13 @@ import XCTest
 @testable import TextendCore
 
 final class MatcherTests: XCTestCase {
+  func testDelayClampsBeforeRoundingToNearestStep() {
+    XCTAssertEqual(TriggerMatcher.roundedDelayMilliseconds(.min), 100)
+    XCTAssertEqual(TriggerMatcher.roundedDelayMilliseconds(224), 200)
+    XCTAssertEqual(TriggerMatcher.roundedDelayMilliseconds(225), 250)
+    XCTAssertEqual(TriggerMatcher.roundedDelayMilliseconds(.max), 1000)
+  }
+
   private func matcher(_ keywords: [String]) -> TriggerMatcher {
     var matcher = TriggerMatcher()
     matcher.update(keywords.map { SnippetRecord(name: $0, keyword: $0, template: $0) })
@@ -118,6 +125,19 @@ final class MatcherTests: XCTestCase {
       } else {
         XCTAssertNil(match)
       }
+    }
+  }
+
+  func testPunctuationAfterAWordEstablishesABoundaryUntilDeleted() {
+    for separator in [".", "!", "_", "4"] {
+      var sut = matcher(["gc"])
+      for character in "word" + separator { _ = sut.input(String(character), now: 0) }
+      var corrected = sut
+      corrected.backspace()
+      _ = corrected.input("g", now: 0)
+      XCTAssertNil(corrected.input("c", now: 0))
+      _ = sut.input("g", now: 0)
+      XCTAssertEqual(sut.input("c", now: 0) != nil, [".", "!"].contains(separator))
     }
   }
 

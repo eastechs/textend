@@ -1,9 +1,34 @@
+import AppKit
 import CloudKit
 import XCTest
 
 @testable import TextendCore
 
 final class SyncAccountTests: XCTestCase {
+  @MainActor func testSupersededWorkspaceCheckCannotReloadLibrary() async throws {
+    let h = try SyncAccountHarness()
+    defer { h.stop() }
+    try await h.open()
+    h.provider.delay = true
+    let started = expectation(description: "Workspace check started")
+    h.provider.onRead = { started.fulfill() }
+    h.workspace.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    await fulfillment(of: [started], timeout: 1)
+    let newer = expectation(description: "Newer check started")
+    h.provider.onRead = { newer.fulfill() }
+    let task = Task { await h.sync.checkAccount() }
+    await fulfillment(of: [newer], timeout: 1)
+    let reload = expectation(description: "No stale store reload")
+    reload.isInverted = true
+    h.store?.onChange = { reload.fulfill() }
+    h.provider.pending.removeFirst().resume(returning: .available("account-a"))
+    await fulfillment(of: [reload], timeout: 0.1)
+    h.store?.onChange = nil
+    h.provider.pending.removeLast().resume(returning: .signedOut)
+    await task.value
+    XCTAssertTrue(h.hasRecovery)
+  }
+
   @MainActor func testAvailabilityNotificationsKeepPreferenceAndLibrary() async throws {
     for account in [CloudAccount.available("account-a"), .unavailable("Temporarily unavailable")] {
       let h = try SyncAccountHarness()
@@ -151,6 +176,7 @@ final class SyncAccountTests: XCTestCase {
   private let suite = "TextendSyncAccountTests." + UUID().uuidString
   let provider = DelayedCloudAccount()
   let center = NotificationCenter()
+  let workspace = NotificationCenter()
   var cloudRequests: [String?] = []
   var store: LibraryStore?
 
@@ -158,7 +184,7 @@ final class SyncAccountTests: XCTestCase {
     // Initialization was validated against the same file in init.
     try! SyncCoordinator(
       directory: directory, provider: provider, defaults: defaults,
-      notificationCenter: center, workspaceCenter: NotificationCenter(),
+      notificationCenter: center, workspaceCenter: workspace,
       makeStore: { [unowned self] url, container in
         cloudRequests.append(container)
         return try LibraryStore(url: url)

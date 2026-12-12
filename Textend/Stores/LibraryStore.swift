@@ -14,6 +14,7 @@ import SwiftData
       items: isSuspended ? [] : items, collections: collections, errors: recordErrors)
   }
   private var rawBlockData: [UUID: Data] = [:]
+  private var collectionUpdatedAt: [UUID: Date] = [:]
   private(set) var collections: [CollectionRecord] = []
   private(set) var revision = 0
   private var container: ModelContainer?
@@ -90,13 +91,17 @@ import SwiftData
     return value
   }
 
-  func validateSave(_ draft: SnippetRecord) throws {
-    guard !(snippets.contains { $0.id == draft.id } && compositions.contains { $0.id == draft.id })
+  private func validateIdentity(_ id: UUID) throws {
+    guard !(snippets.contains { $0.id == id } && compositions.contains { $0.id == id })
     else {
       throw TemplateError.invalid(
-        "This identifier belongs to both a snippet and Composition. Resolve the identity conflict before saving."
+        "A snippet and a Composition share this identifier. Resolve the conflict before editing or deleting either item."
       )
     }
+  }
+
+  func validateSave(_ draft: SnippetRecord) throws {
+    try validateIdentity(draft.id)
     var proposed = library
     proposed.items = items.filter { $0.id != draft.id } + [draft]
     proposed.errors[draft.id] = nil  // A deliberate edit can repair unreadable stored content.
@@ -155,12 +160,16 @@ import SwiftData
   }
 
   func deleteSnippet(_ id: UUID) throws {
+    try validateIdentity(id)
     try transaction {
-      for item in try context.fetch(FetchDescriptor<SavedComposition>()) where item.id == id {
-        context.delete(item)
-      }
-      for item in try context.fetch(FetchDescriptor<SavedSnippet>()) where item.id == id {
-        context.delete(item)
+      if compositions.contains(where: { $0.id == id }) {
+        for item in try context.fetch(FetchDescriptor<SavedComposition>()) where item.id == id {
+          context.delete(item)
+        }
+      } else {
+        for item in try context.fetch(FetchDescriptor<SavedSnippet>()) where item.id == id {
+          context.delete(item)
+        }
       }
     }
   }
@@ -220,9 +229,12 @@ import SwiftData
   }
 
   func exportArchive() throws -> Data {
+    if let error = recordErrors.values.first { throw TemplateError.invalid(error) }
+    let snapshot = archive
+    try LibraryValidation.validateImport(snapshot, existing: .init(collections: [], snippets: []))
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    return try encoder.encode(archive)
+    return try encoder.encode(snapshot)
   }
 
   func seedExamples() throws {
@@ -256,11 +268,14 @@ import SwiftData
     var archive: LibraryArchive
     var rawPlaceholders: [UUID: Data]
     var rawBlocks: [UUID: Data]? = nil
+    var collectionUpdatedAt: [UUID: Date]? = nil
   }
 
   func recoveryData() throws -> Data {
     try JSONEncoder().encode(
-      Recovery(archive: archive, rawPlaceholders: rawPlaceholderData, rawBlocks: rawBlockData))
+      Recovery(
+        archive: archive, rawPlaceholders: rawPlaceholderData, rawBlocks: rawBlockData,
+        collectionUpdatedAt: collectionUpdatedAt))
   }
 
   func importRecovery(_ data: Data) throws {
@@ -269,7 +284,11 @@ import SwiftData
     }
     let recovery = try JSONDecoder().decode(Recovery.self, from: data)
     try transaction {
-      for collection in recovery.archive.collections { context.insert(SavedCollection(collection)) }
+      for collection in recovery.archive.collections {
+        let row = SavedCollection(collection)
+        if let date = recovery.collectionUpdatedAt?[collection.id] { row.updatedAt = date }
+        context.insert(row)
+      }
       for composition in recovery.archive.compositions {
         let row = try SavedComposition(composition.item)
         if let data = recovery.rawBlocks?[composition.id] { row.blockData = data }
@@ -399,7 +418,9 @@ import SwiftData
     }
     compositions = fetchedCompositions
     rawBlockData = rawBlocks
-    let fetchedCollections = try context.fetch(FetchDescriptor<SavedCollection>()).map(\.record)
+    let rows = try context.fetch(FetchDescriptor<SavedCollection>())
+    collectionUpdatedAt = Dictionary(rows.map { ($0.id, $0.updatedAt) }, uniquingKeysWith: max)
+    let fetchedCollections = rows.map(\.record)
     snippets = fetchedSnippets.sorted {
       $0.name.localizedStandardCompare($1.name) == .orderedAscending
     }

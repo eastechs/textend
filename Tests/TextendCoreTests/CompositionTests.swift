@@ -5,6 +5,48 @@ import XCTest
 @testable import TextendCore
 
 final class CompositionTests: XCTestCase {
+  @MainActor func testExportDetectsBrokenReferencesAndPreservesRecovery() throws {
+    let store = try LibraryStore(inMemory: true)
+    let item = SnippetRecord(name: "Source", template: "Body")
+    try store.save(item)
+    try store.save(.init(name: "Combined", blocks: [.init(snippetID: item.id)]))
+    try store.deleteSnippet(item.id)
+    XCTAssertThrowsError(try store.exportArchive())
+    let recovered = try LibraryStore(inMemory: true)
+    try recovered.importRecovery(store.recoveryData())
+    XCTAssertEqual(recovered.archive, store.archive)
+  }
+
+  @MainActor func testDeletingCollidingRecordsPreservesBothTypes() throws {
+    try withRemoteStore { store, remote in
+      let item = SnippetRecord(name: "Visible", template: "Keep")
+      remote.insert(try SavedSnippet(item))
+      remote.insert(
+        try SavedComposition(.init(id: item.id, name: "Hidden", blocks: [.init(text: "Keep")])))
+      try remote.save()
+      try store.reload()
+      XCTAssertThrowsError(try store.deleteSnippet(item.id))
+      try store.reload()
+      XCTAssertEqual(store.snippets.count, 1)
+      XCTAssertEqual(store.compositions.count, 1)
+    }
+  }
+
+  @MainActor func testRecoveryPreservesCollectionEditPriority() throws {
+    let original = try LibraryStore(inMemory: true)
+    let group = CollectionRecord(name: "Recent", appBundleIDs: ["mail"])
+    try original.saveCollection(group)
+    try withRemoteStore { store, remote in
+      try store.importRecovery(original.recoveryData())
+      let older = SavedCollection(CollectionRecord(id: group.id, name: "Older"))
+      older.updatedAt = Date(timeIntervalSince1970: 1)
+      remote.insert(older)
+      try remote.save()
+      try store.reload()
+      XCTAssertEqual(store.collections, [group])
+    }
+  }
+
   func testLiveReferencesSeparatorsAndLiteralBraces() throws {
     var a = SnippetRecord(
       name: "Greeting", template: "Hello {value}", placeholders: [.init(name: "value")])

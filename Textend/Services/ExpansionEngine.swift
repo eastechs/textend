@@ -191,7 +191,8 @@ import Observation
     try library.validateContent(item)
     try insertion.insert(expansion, target: target.target, selection: target.selection) {
       [weak self] in
-      self?.focus.matches(target, selection: false) == true
+      guard let self else { return false }
+      return self.focus.matches(target, selection: false) && self.supportsInputSource()
     }
   }
   func updateDelay(_ milliseconds: Int) {
@@ -378,6 +379,7 @@ import Observation
     generation: UInt64, receivedAt: TimeInterval
   ) {
     guard status == .active, !paletteIsOpen, !insertion.isBusy, !secureInput(),
+      supportsInputSource(),
       let current = focus.currentTarget(), current.processID == processID
     else {
       cancel()
@@ -429,6 +431,10 @@ import Observation
     _ match: TriggerMatch, target: ExpansionTarget, sequence: UInt64, attempt: Int = 0
   ) {
     let generation = inputGeneration
+    guard supportsInputSource() else {
+      cancel()
+      return
+    }
     guard sequence == inputSequence, !paletteIsOpen, status == .active, !secureInput(),
       accessibility(), postEventAccess(), focus.currentTarget() == target,
       match.generation == tracking.matcher.generation
@@ -486,7 +492,10 @@ import Observation
       try insertion.replace(
         keyword: snippet.keyword, with: result.text, target: target,
         cursorUTF16Offset: result.cursorUTF16Offset,
-        validate: { self.inputSequence == sequence && self.inputGeneration == generation })
+        validate: {
+          self.supportsInputSource() && self.inputSequence == sequence
+            && self.inputGeneration == generation
+        })
       ExpansionDiagnostics.record("Expansion events posted", processID: target.processID)
       lastMessage = nil
     } catch { lastMessage = error.localizedDescription }

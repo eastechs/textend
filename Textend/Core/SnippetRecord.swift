@@ -27,6 +27,18 @@ struct SnippetRecord: Codable, Equatable, Identifiable {
   // Shared editor/index representation. Compositions persist in their own entity.
   var blocks: [CompositionBlock]? = nil
   var isComposition: Bool { blocks != nil }
+
+  mutating func setPlaceholderSource(_ source: PlaceholderSource?, for name: String) {
+    guard let source else {
+      placeholders.removeAll { $0.name == name }
+      return
+    }
+    if let index = placeholders.firstIndex(where: { $0.name == name }) {
+      placeholders[index].source = source
+    } else {
+      placeholders.append(PlaceholderDefinition(name: name, source: source))
+    }
+  }
 }
 
 struct CollectionRecord: Codable, Equatable, Identifiable {

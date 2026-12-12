@@ -106,7 +106,7 @@ struct SettingsView: View {
           Text("Library Backups")
         } footer: {
           Text(
-            "Export saves your saved snippets, Compositions, and collections to a JSON file. Import adds a Textend backup to your library and rejects conflicting identifiers or duplicate keywords."
+            "Export saves your snippets, Compositions, and collections to a JSON file. Import adds a backup to your library only if the identifiers and keywords don’t conflict."
           )
           .font(.caption).foregroundStyle(.secondary)
         }
@@ -217,7 +217,7 @@ struct SettingsView: View {
 
   private func commitDelay() {
     let value = Int(delayText) ?? delay
-    delay = min(1000, max(100, Int((Double(value) / 50).rounded()) * 50))
+    delay = TriggerMatcher.roundedDelayMilliseconds(value)
     delayText = String(delay)
     state.engine.updateDelay(delay)
   }

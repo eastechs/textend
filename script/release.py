@@ -251,6 +251,14 @@ def verify_public_feed(feed):
         raise RuntimeError("The origin feed was published, but the CDN is stale. Purge macos/appcast.xml in Spaces and retry publish.")
 
 
+def verify_public_archive(downloaded, expected_sha256):
+    print("Verifying public download through the CDN…", flush=True)
+    with urllib.request.urlopen(DOWNLOAD_URL + downloaded.name, timeout=60) as source, downloaded.open("wb") as target:
+        shutil.copyfileobj(source, target)
+    if sha256(downloaded) != expected_sha256:
+        raise RuntimeError("Public download does not match the signed release.")
+
+
 def publish_release(args, config):
     check_key()
     command = aws_command(config)
@@ -274,6 +282,7 @@ def publish_release(args, config):
     bucket, prefix = config["spaces_bucket"], config["spaces_prefix"]
     with tempfile.TemporaryDirectory(prefix="textend-publish-") as temporary:
         previous = Path(temporary) / "appcast.xml"
+        downloaded = Path(temporary) / filename
         # Spaces can return a missing-object body that the AWS CLI cannot decode.
         # HEAD distinguishes absence from access/network errors without reading it.
         result = run(*command, "s3api", "head-object", "--bucket", bucket,
@@ -283,6 +292,7 @@ def publish_release(args, config):
                 "--key", f"{prefix}/appcast.xml", previous)
             run(TOOLS / "sign_update", "--account", ACCOUNT, "--verify", previous)
             if sha256(previous) == sha256(feed):
+                verify_public_archive(downloaded, manifest["archive_sha256"])
                 verify_public_feed(feed)
                 print(f"Build {build} is already published and verified.")
                 return
@@ -305,12 +315,7 @@ def publish_release(args, config):
         else:
             raise RuntimeError("Could not check the versioned archive in Spaces.")
         # Verify the exact public download before advertising it to installed apps.
-        print("Verifying public download through the CDN…", flush=True)
-        downloaded = Path(temporary) / filename
-        with urllib.request.urlopen(DOWNLOAD_URL + filename, timeout=60) as source, downloaded.open("wb") as target:
-            shutil.copyfileobj(source, target)
-        if sha256(downloaded) != manifest["archive_sha256"]:
-            raise RuntimeError("Public download does not match the signed release; feed was not published.")
+        verify_public_archive(downloaded, manifest["archive_sha256"])
         print("Publishing update feed last…", flush=True)
         run(*command, "s3", "cp", feed, f"s3://{bucket}/{prefix}/appcast.xml", "--acl", "public-read",
             "--content-type", "application/xml", "--cache-control", "no-cache,max-age=0,must-revalidate",

@@ -38,14 +38,16 @@ private final class QuickAccessPanel: NSPanel {
   var results: [SnippetRecord] {
     state.store.library.search(query, bundleID: bundleID, allApps: allApps)
   }
-  var selected: SnippetRecord? { results.first { $0.id == selectedID } ?? results.first }
-  var insertionAvailable: Bool {
+  func selection(in items: [SnippetRecord]) -> SnippetRecord? {
+    items.first { $0.id == selectedID } ?? items.first
+  }
+  func canInsert(_ selected: SnippetRecord?) -> Bool {
     guard target != nil, let selected else { return false }
     return !state.engine.excludedBundleIDs.contains(bundleID ?? "")
       && state.store.library.allows(selected, in: bundleID)
       && (try? state.store.library.validateContent(selected)) != nil
   }
-  var preview: String {
+  func preview(for selected: SnippetRecord?) -> String {
     guard let selected else { return "No matching snippets or Compositions." }
     do { return try state.store.library.resolve(selected, clipboard: clipboard).text } catch {
       return error.localizedDescription
@@ -167,12 +169,12 @@ private final class QuickAccessPanel: NSPanel {
   func moveSelection(_ delta: Int) {
     let items = results
     guard !items.isEmpty else { return }
-    let index = items.firstIndex { $0.id == selected?.id } ?? 0
+    let index = items.firstIndex { $0.id == selectedID } ?? 0
     selectedID = items[min(items.count - 1, max(0, index + delta))].id
   }
 
   func confirm(copy: Bool) {
-    guard let selected, !isInserting else { return }
+    guard !isInserting, let selected = selection(in: results) else { return }
     do {
       let value = try state.store.library.resolve(selected, clipboard: clipboard)
       if copy {
@@ -183,7 +185,7 @@ private final class QuickAccessPanel: NSPanel {
         dismiss()
         return
       }
-      guard insertionAvailable, let target else {
+      guard canInsert(selected), let target else {
         throw TemplateError.invalid(
           "Insertion is unavailable here. Use Copy, or open Quick Access from an allowed text field with Accessibility permission."
         )
@@ -220,6 +222,10 @@ private struct QuickAccessView: View {
   @Bindable var controller: QuickAccessController
   @FocusState private var searchFocused: Bool
   var body: some View {
+    let items = controller.results
+    let selected = controller.selection(in: items)
+    let insertionAvailable = controller.canInsert(selected)
+    let library = controller.state.store.library
     VStack(spacing: 0) {
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -245,9 +251,9 @@ private struct QuickAccessView: View {
       Divider()
       ScrollViewReader { proxy in
         List(
-          controller.results,
+          items,
           selection: Binding(
-            get: { controller.selected?.id }, set: { controller.selectedID = $0 }
+            get: { selected?.id }, set: { controller.selectedID = $0 }
           )
         ) { item in
           HStack(spacing: 12) {
@@ -258,7 +264,7 @@ private struct QuickAccessView: View {
                 Text(
                   controller.state.store.collections.first { $0.id == item.collectionID }?.name
                     ?? "No collection")
-                if controller.state.store.library.scope(of: item) != nil {
+                if library.scope(of: item) != nil {
                   Image(systemName: "app.badge")
                 }
               }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -268,12 +274,13 @@ private struct QuickAccessView: View {
             Text(item.keyword).font(.system(.caption, design: .monospaced))
               .lineLimit(1).frame(maxWidth: 120, alignment: .trailing)
           }.padding(.vertical, 4).tag(item.id).id(item.id)
-            .textendSelection(controller.selected?.id == item.id)
+            .textendSelection(selected?.id == item.id)
         }.listStyle(.inset)
           .onChange(of: controller.selectedID) { _, id in if let id { proxy.scrollTo(id) } }
       }
       Divider()
-      Text(controller.preview).font(.system(.callout, design: .monospaced)).lineLimit(4)
+      Text(controller.preview(for: selected)).font(.system(.callout, design: .monospaced))
+        .lineLimit(4)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -284,16 +291,16 @@ private struct QuickAccessView: View {
       HStack {
         Text("esc Close").font(.caption).foregroundStyle(.secondary).fixedSize()
         Spacer(minLength: 12)
-        if !controller.insertionAvailable, controller.selected != nil {
+        if !insertionAvailable, selected != nil {
           Text("Open Quick Access from an allowed text field to insert.")
             .font(.caption).foregroundStyle(.secondary)
             .multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
         }
         Button("Copy ⌘↩") { controller.confirm(copy: true) }
-          .disabled(controller.selected == nil).fixedSize()
+          .disabled(selected == nil).fixedSize()
         Button("Insert ↩") { controller.confirm(copy: false) }.disabled(
-          !controller.insertionAvailable
+          !insertionAvailable
         ).fixedSize()
       }.padding(.horizontal, 16).padding(.bottom, 12)
     }

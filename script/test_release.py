@@ -174,6 +174,13 @@ class PublishWorkflow(unittest.TestCase):
         self.publish()
         self.assertEqual(self.uploads(), [])
 
+    def test_identical_feed_does_not_mask_a_broken_download(self):
+        self.remote_feed = self.appcast.read_text()
+        self.public_archive = b"corrupt"
+        with self.assertRaisesRegex(RuntimeError, "Public download does not match"):
+            self.publish()
+        self.assertEqual(self.uploads(), [])
+
     def test_stale_cdn_is_reported_after_origin_publication(self):
         self.public_feed = b"old feed"
         with self.assertRaisesRegex(RuntimeError, "CDN is stale"):

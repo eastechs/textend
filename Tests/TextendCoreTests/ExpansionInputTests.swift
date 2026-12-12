@@ -17,8 +17,8 @@ final class ExpansionInputTests: XCTestCase {
     XCTAssertTrue(h.postedEvents.isEmpty)
   }
 
-  @MainActor func testDeliveredKeywordExpandsAtDocumentStartOrAfterWhitespace() async throws {
-    for prefix in ["", "Earlier text "] {
+  @MainActor func testDeliveredKeywordExpandsAtWordBoundaries() async throws {
+    for prefix in ["", "Earlier text ", "🌎"] {
       let h = ExpansionInputHarness()
       defer { h.stop() }
       h.fieldText = prefix
@@ -33,15 +33,17 @@ final class ExpansionInputTests: XCTestCase {
   }
 
   @MainActor func testDeliveredKeywordInsideExistingWordDoesNotExpand() async throws {
-    let h = ExpansionInputHarness()
-    defer { h.stop() }
-    h.fieldText = "shell"
-    h.start()
-    try h.type("hello")
-    h.deliverInput()
-    try await Task.sleep(for: .milliseconds(50))
+    for prefix in ["shell", "𐐀", "e\u{301}"] {
+      let h = ExpansionInputHarness()
+      defer { h.stop() }
+      h.fieldText = prefix
+      h.start()
+      try h.type("hello")
+      h.deliverInput()
+      try await Task.sleep(for: .milliseconds(50))
 
-    XCTAssertTrue(h.postedEvents.isEmpty)
+      XCTAssertTrue(h.postedEvents.isEmpty, prefix)
+    }
   }
 
   @MainActor func testEditorWithoutAccessibilityStillExpands() async throws {
@@ -71,6 +73,24 @@ final class ExpansionInputTests: XCTestCase {
     h.deliverInput()
     try await Task.sleep(for: .milliseconds(50))
     XCTAssertEqual(h.insertedText, "Hi!")
+  }
+
+  @MainActor func testInputSourceChangeCancelsQueuedAndPendingMatches() async throws {
+    for phase in ["queued", "pending", "confirming"] {
+      let h = ExpansionInputHarness()
+      defer { h.stop() }
+      h.start()
+      try h.type("hello")
+      if phase == "queued" { h.supportsInputSource = false }
+      h.deliverInput()
+      switch phase {
+      case "queued": h.supportsInputSource = true
+      case "pending": h.supportsInputSource = false
+      default: h.onTextRead = { h.supportsInputSource = false }
+      }
+      try await Task.sleep(for: .milliseconds(50))
+      XCTAssertTrue(h.postedEvents.isEmpty, phase)
+    }
   }
 
   @MainActor func testAppSwitchBeforeDeliveryDiscardsOldKeys() throws {
@@ -214,6 +234,7 @@ final class ExpansionInputTests: XCTestCase {
   private let element = AXUIElementCreateApplication(900_001)
   var fieldText = ""
   var hasAccessibility = true
+  var supportsInputSource = true
   var accessibilityReads = 0
   var now: TimeInterval = 100
   var queuedInput: [@MainActor () -> Void] = []
@@ -255,7 +276,7 @@ final class ExpansionInputTests: XCTestCase {
     return ExpansionEngine(
       preferences: preferences, workspaceCenter: center,
       accessibility: { true }, postEventAccess: { true },
-      secureInput: { false }, supportsInputSource: { true },
+      secureInput: { false }, supportsInputSource: { [unowned self] in supportsInputSource },
       focus: focus, application: { [unowned self] in application },
       enqueueInput: { [unowned self] in queuedInput.append($0) },
       uptime: { [unowned self] in now },

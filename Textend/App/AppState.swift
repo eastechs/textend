@@ -249,7 +249,9 @@ enum SnippetSortOrder: String, CaseIterable, Identifiable {
 
   func duplicate(_ snippet: SnippetRecord) {
     transition { [weak self] in
-      var copy = snippet
+      guard let self, var copy = self.store.items.first(where: { $0.id == snippet.id }) else {
+        return
+      }
       copy.id = UUID()
       copy.name += " Copy"
       copy.keyword = ""
@@ -265,10 +267,10 @@ enum SnippetSortOrder: String, CaseIterable, Identifiable {
         p.id = UUID()
         return p
       }
-      self?.reveal(copy)
-      self?.draft = copy
-      self?.baseline = nil
-      self?.selectedID = copy.id
+      self.reveal(copy)
+      self.draft = copy
+      self.baseline = nil
+      self.selectedID = copy.id
     }
   }
 
@@ -306,7 +308,6 @@ enum SnippetSortOrder: String, CaseIterable, Identifiable {
         guard var record = self.store.items.first(where: { $0.id == snippet.id }) else { return }
         mutate(&record)
         try self.store.save(record)
-        if self.selectedID == record.id { self.load(record) }
       }
     }
   }
@@ -368,11 +369,31 @@ enum SnippetSortOrder: String, CaseIterable, Identifiable {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.json]
     panel.nameFieldStringValue = "Textend-backup.json"
+    let data: Data
+    do {
+      do {
+        data = try store.exportArchive()
+      } catch let error as TemplateError {
+        let recovery = try store.recoveryData()
+        let alert = NSAlert()
+        alert.messageText = "This library needs repair before it can be backed up."
+        alert.informativeText =
+          error.localizedDescription
+          + "\n\nYou can save a recovery copy for manual repair. Import Backup can’t open a recovery copy."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Save Recovery Copy…")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        panel.nameFieldStringValue = "Textend-recovery.json"
+        data = recovery
+      }
+    } catch {
+      if let onError { onError(error) } else { errorMessage = error.localizedDescription }
+      return
+    }
     panel.begin { [weak self] response in
       guard response == .OK, let url = panel.url else { return }
       self?.perform(onError: onError) {
-        guard let self else { return }
-        try self.store.exportArchive().write(to: url, options: .atomic)
+        try data.write(to: url, options: .atomic)
       }
     }
   }
@@ -395,12 +416,10 @@ enum SnippetSortOrder: String, CaseIterable, Identifiable {
     guard remoteDraftDeleted, var copy = draft else { return }
     copy.id = UUID()
     copy.createdAt = Date()
-    if store.items.contains(where: { !$0.keyword.isEmpty && $0.keyword == copy.keyword }) {
-      copy.keyword = ""
-    }
     if !store.collections.contains(where: { $0.id == copy.collectionID }) {
       copy.collectionID = nil
     }
+    if !store.library.conflicts(for: copy).isEmpty { copy.keyword = "" }
     draft = copy
     selectedID = copy.id
     baseline = nil

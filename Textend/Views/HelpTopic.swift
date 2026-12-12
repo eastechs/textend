@@ -161,7 +161,7 @@ struct HelpTopic: Identifiable {
         Section(
           title: "Choose a keyword",
           body:
-            "Keywords are case-sensitive and match at a word start, not inside a longer word. Exact duplicate keywords cannot be saved. Leave the keyword empty if you only want to copy the snippet manually."
+            "Keywords are case-sensitive and match at the start of a word. You can reuse a keyword in different apps or override a global keyword for specific apps. Leave the keyword empty for manual use."
         ),
         Section(
           title: "Overlapping keywords",
@@ -255,12 +255,12 @@ struct HelpTopic: Identifiable {
         Section(
           title: "Export a backup",
           body:
-            "Choose Settings → Backups → Export Backup to save your saved library as a JSON file. You can also use File → Export Backup when the app menu is available. Store it somewhere you can find again. Textend keeps a local library. Optional iCloud sync is available in Settings → iCloud; backups remain useful when sync is enabled."
+            "Choose Settings → Backups → Export Backup to save your library as a JSON file. You can also use File → Export Backup when the app menu is available. Save your edits first. Keep a backup even if you use iCloud, since deletions sync across Macs."
         ),
         Section(
           title: "Import a backup",
           body:
-            "Choose Settings → Backups → Import Backup, or use File → Import Backup when the app menu is available. Import adds the contents to your existing library. Conflicting identifiers or exact duplicate keywords reject the whole import, so a rejected backup does not partially change your library."
+            "Choose Settings → Backups → Import Backup, or use File → Import Backup when the app menu is available. Import adds the contents to your existing library. If identifiers or keywords conflict, Textend rejects the whole import and leaves your library unchanged."
         ),
         Section(
           title: "Check for updates",

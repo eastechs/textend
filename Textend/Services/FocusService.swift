@@ -141,9 +141,18 @@ import Carbon
     guard range.length == 0 else { return false }
     let start = range.location - length
     if start == 0 { return true }
-    guard let text = text(in: CFRange(location: start - 1, length: 1)), let character = text.last
-    else { return nil }
-    return !character.isLetter && !character.isNumber && character != "_"
+    let adjacent = text(in: CFRange(location: start - 1, length: 1))?.last
+    // A single UTF-16 unit can split a surrogate pair or leave a combining mark
+    // without its base. Only extend the read when the adjacent unit is incomplete.
+    if start >= 2,
+      adjacent == nil || adjacent == "\u{FFFD}"
+        || adjacent?.unicodeScalars.first.map(CharacterSet.nonBaseCharacters.contains) == true,
+      let character = text(in: CFRange(location: start - 2, length: 2))?.last
+    {
+      return TriggerMatcher.isBoundary(character)
+    }
+    guard let character = adjacent else { return nil }
+    return TriggerMatcher.isBoundary(character)
   }
 
   func selectionRange() -> CFRange? {
