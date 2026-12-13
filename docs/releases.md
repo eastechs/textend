@@ -142,6 +142,7 @@ Creating a source tag does not publish another binary or change the update feed.
 | `v0.3.1` | 10 | `3f02e98a5755131eaae9973b2ec7d0f586eb2da3` |
 | `v0.3.2` | 11 | `1f8812ca1b62e28c0fe167cf21624a033f7e5e7b` |
 | `v0.3.3` | 12 | `fbd71ac5113fb2747ed9bba5e8f122ce841fd69a` |
+| `v0.3.4` | 13 | `2a9bbb65aa5bcfd85c46184b005a204a7b86474b` |
 
 ## Verification before the first public release
 

@@ -1489,3 +1489,31 @@ on the receiver. Fixture files and the detailed session log remain in the ignore
   onboarding and library behavior were inspected as recorded above. The affected
   remote Mac mini, startup of the signed release artifact, and an installed
   Sparkle upgrade remain unverified. The installed production app was not replaced.
+
+## Textend 0.3.4 publication (2026-12-12)
+
+- Built version 0.3.4, build 13, from `2a9bbb65aa5bcfd85c46184b005a204a7b86474b`.
+  The [release notes](release-notes/0.3.4.md) cover keyword expansion, backup
+  validation, iCloud recovery, draft editing, and Quick Access fixes.
+- `./script/check.sh` passed all 166 core tests, five layout tests, 17 offline
+  release guards, nine provisioning checks, strict formatting, and the signed
+  development build. The development preview displayed version 0.3.4 (13).
+- Apple accepted notarization submission `44e432bc-14b4-4170-b09a-05f5bce7b25d`.
+  The app extracted from the final ZIP passed checks for both arm64 and x86_64,
+  production entitlements, code signing, stapling, and Gatekeeper acceptance.
+- Published the [12,876,614-byte ZIP](https://cdn.usetextend.com/macos/Textend-0.3.4-13.zip)
+  and verified the download before publishing the [Sparkle feed](https://cdn.usetextend.com/macos/appcast.xml).
+  Both public files matched the prepared files byte for byte and passed Sparkle
+  signature verification. The archive SHA-256 was
+  `34216d384632ae703766c5679e4e09c08077c5ac8de5edb6ccb002bb9f6ab96a`
+  and the feed SHA-256 was
+  `92913746cd384561acd991e97bab09ad560e4715cae447d89d417605401401d1`.
+- Pushed annotated tag `v0.3.4` and verified its GitHub target matches the source
+  revision in the release manifest. Its annotation includes the archive SHA-256.
+- Pushed website commit `4e61a1178916a82f7b8c94aaa664c1018def8f4c` to both
+  branches. `npm run check` passed and built 18 pages. Inspected the homepage
+  and updates page at 1280 and 390 pixels wide. Verified that all six download
+  links across those live pages point to build 13 and that the
+  [latest entry](https://usetextend.com/updates/#v0.3.4) matches the signed notes.
+- An installed Sparkle upgrade, expansion into other apps, and two-Mac iCloud
+  sync remain unverified. The installed production app was left in place.
